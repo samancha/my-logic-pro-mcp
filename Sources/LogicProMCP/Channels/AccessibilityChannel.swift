@@ -304,8 +304,9 @@ actor AccessibilityChannel: Channel {
     }
 
     private func setMixerValue(params: [String: String], target: MixerTarget) -> ChannelResult {
+        let targetKey = target == .volume ? "volume" : "pan"
         guard let indexStr = params["index"], let index = Int(indexStr),
-              let valueStr = params["value"], let value = Double(valueStr) else {
+              let valueStr = params["value"] ?? params[targetKey], let value = Double(valueStr) else {
             return .error("Missing 'index' or 'value' parameter")
         }
         let element: AXUIElement?
