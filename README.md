@@ -7,15 +7,15 @@
 
 Bidirectional, stateful control of Logic Pro from AI assistants. Combines **5 native macOS control channels** (CoreMIDI, Accessibility, CGEvent, AppleScript, OSC) into a single MCP server with smart routing, fallback chains, and sub-millisecond transport latency.
 
-**8 tools, 7 resources, ~3k context tokens.** Not 100+ individual tools.
+**8 tools, 8 resources, ~3k context tokens.** Not 100+ individual tools.
 
 ## How It Works
 
 ```
 Claude ──── 8 dispatcher tools ──── logic_transport("play", {})
          │                           logic_tracks("mute", {track: 3})
-         │  7 MCP resources ──────── logic://transport/state
-         │  (zero tool cost)         logic://tracks
+         │  8 MCP resources ──────── logic://transport/state
+         │  (zero tool cost)         logic://transport/guard
          ▼
    ┌─── LogicProMCP ──────────────────────────────┐
    │  Command Dispatcher → Channel Router          │
@@ -42,11 +42,12 @@ Each command routes through the fastest available channel, with automatic fallba
 | `logic_project` | new, open, save, bounce, launch, quit | `logic_project("open", {path: "/path/to/song.logicx"})` |
 | `logic_system` | health, permissions, refresh_cache, help | `logic_system("help", {category: "transport"})` |
 
-### Resources (7 URIs — zero context cost)
+### Resources (8 URIs — zero context cost)
 
 | URI | Description | Refresh |
 |-----|-------------|---------|
 | `logic://transport/state` | Playing/recording/tempo/position/cycle | 500ms |
+| `logic://transport/guard` | Read-only stop-safety snapshot with freshness | 500ms |
 | `logic://tracks` | All tracks with mute/solo/arm states | 2s |
 | `logic://tracks/{index}` | Single track detail | 2s |
 | `logic://mixer` | All channel strips: volume, pan, plugins | 2s |
@@ -116,11 +117,34 @@ Check permission status:
 LogicProMCP --check-permissions
 ```
 
+## Startup Notes
+
+This server is effectively single-instance because the OSC channel uses a fixed
+send port (`7001`). Before launching another copy, check whether one is already
+running.
+
+Recommended preflight:
+
+```bash
+cd "/Users/Steve/dev/Parallel Music Head"
+./bin/logic-pro-mcp-doctor
+```
+
+If a `LogicProMCP` process is already present, prefer reusing that session or
+quitting it cleanly before starting a new one. This avoids OSC bind conflicts
+and the startup crash we saw during the test pass.
+
+The OSC client startup path is now guarded against duplicate Network.framework
+state callbacks, but the fixed port still makes the server effectively
+single-instance in practice. Treat a running `LogicProMCP` as the active
+session unless you have a strong reason to stop it first.
+
 ## Usage
 
 Once registered, ask your AI assistant naturally:
 
 - *"What tracks do I have?"* — reads `logic://tracks` resource
+- *"Should transport stop before editing?"* — reads `logic://transport/guard` resource
 - *"Mute track 3"* — `logic_tracks("mute", {index: 3, enabled: true})`
 - *"Set tempo to 128"* — `logic_transport("set_tempo", {tempo: 128})`
 - *"Play a C major chord"* — `logic_midi("send_chord", {notes: [60,64,67], ...})`
@@ -153,7 +177,7 @@ Background Accessibility polling with adaptive intervals:
 | Approach | Tools | Resources | Context Cost |
 |----------|-------|-----------|-------------|
 | Typical MCP server | 100+ tools | 0 | ~40k tokens |
-| **This server** | **8 tools** | **7 resources** | **~3k tokens** |
+| **This server** | **8 tools** | **8 resources** | **~3k tokens** |
 
 Same 100+ operations. 90% less context.
 
@@ -192,7 +216,7 @@ Sources/LogicProMCP/
   main.swift                 # Entry point
   Server/                    # MCP server + config
   Dispatchers/               # 8 MCP tool dispatchers
-  Resources/                 # 7 MCP resource handlers
+  Resources/                 # 8 MCP resource handlers
   Channels/                  # 5 communication channels
   Accessibility/             # AX API wrappers
   MIDI/                      # CoreMIDI engine + MMC

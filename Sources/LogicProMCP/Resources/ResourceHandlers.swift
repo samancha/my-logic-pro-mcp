@@ -24,6 +24,9 @@ struct ResourceHandlers {
         case "logic://transport/state":
             return try await readTransportState(cache: cache, uri: uri)
 
+        case "logic://transport/guard":
+            return try await readTransportGuard(cache: cache, uri: uri)
+
         case "logic://tracks":
             return try await readTracks(cache: cache, uri: uri)
 
@@ -49,6 +52,16 @@ struct ResourceHandlers {
     private static func readTransportState(cache: StateCache, uri: String) async throws -> ReadResource.Result {
         let state = await cache.getTransport()
         let json = encodeJSON(state)
+        return ReadResource.Result(
+            contents: [.text(json, uri: uri, mimeType: "application/json")]
+        )
+    }
+
+    private static func readTransportGuard(cache: StateCache, uri: String) async throws -> ReadResource.Result {
+        let transport = await cache.getTransport()
+        let snap = await cache.snapshot()
+        let guardState = TransportGuardSnapshot(transport: transport, cache: snap)
+        let json = encodeGuardJSON(guardState)
         return ReadResource.Result(
             contents: [.text(json, uri: uri, mimeType: "application/json")]
         )
@@ -133,4 +146,153 @@ struct ResourceHandlers {
             contents: [.text(json, uri: uri, mimeType: "application/json")]
         )
     }
+}
+
+// MARK: - Transport guard model
+
+enum TransportGuardFreshness: String, Codable, Sendable {
+    case fresh
+    case uncertain
+    case stale
+}
+
+struct TransportGuardSnapshot: Codable, Sendable {
+    struct TransportContext: Codable, Sendable {
+        let isPlaying: Bool
+        let isRecording: Bool
+        let isPaused: Bool
+        let isCycleEnabled: Bool
+        let isMetronomeEnabled: Bool
+        let tempo: Double
+        let position: String
+
+        private enum CodingKeys: String, CodingKey {
+            case isPlaying = "is_playing"
+            case isRecording = "is_recording"
+            case isPaused = "is_paused"
+            case isCycleEnabled = "is_cycle_enabled"
+            case isMetronomeEnabled = "is_metronome_enabled"
+            case tempo
+            case position
+        }
+    }
+
+    struct CacheContext: Codable, Sendable {
+        let pollMode: String
+        let transportAgeSec: Double
+        let trackCount: Int
+        let projectName: String
+
+        private enum CodingKeys: String, CodingKey {
+            case pollMode = "poll_mode"
+            case transportAgeSec = "transport_age_sec"
+            case trackCount = "track_count"
+            case projectName = "project_name"
+        }
+    }
+
+    let shouldStopTransport: Bool
+    let freshness: TransportGuardFreshness
+    let reason: String
+    let transport: TransportContext
+    let cache: CacheContext
+
+    private enum CodingKeys: String, CodingKey {
+        case shouldStopTransport = "should_stop_transport"
+        case freshness
+        case reason
+        case transport
+        case cache
+    }
+
+    init(transport: TransportState, cache: StateCache.CacheSnapshot) {
+        let freshness = Self.freshness(for: cache.transportAge)
+        let shouldStopTransport = transport.isPlaying || transport.isRecording || transport.isPaused || freshness != .fresh
+
+        self.shouldStopTransport = shouldStopTransport
+        self.freshness = freshness
+        self.reason = Self.reason(transport: transport, freshness: freshness, transportAge: cache.transportAge)
+        self.transport = TransportContext(
+            isPlaying: transport.isPlaying,
+            isRecording: transport.isRecording,
+            isPaused: transport.isPaused,
+            isCycleEnabled: transport.isCycleEnabled,
+            isMetronomeEnabled: transport.isMetronomeEnabled,
+            tempo: transport.tempo,
+            position: transport.position
+        )
+        self.cache = CacheContext(
+            pollMode: cache.pollMode,
+            transportAgeSec: cache.transportAge,
+            trackCount: cache.trackCount,
+            projectName: cache.projectName
+        )
+    }
+
+    private static func freshness(for transportAge: TimeInterval) -> TransportGuardFreshness {
+        if transportAge <= ServerConfig.activeTransportPollInterval * 2 {
+            return .fresh
+        }
+        if transportAge <= ServerConfig.idlePollInterval {
+            return .uncertain
+        }
+        return .stale
+    }
+
+    private static func reason(
+        transport: TransportState,
+        freshness: TransportGuardFreshness,
+        transportAge: TimeInterval
+    ) -> String {
+        let transportPhrase: String
+        if transport.isPlaying && transport.isRecording {
+            transportPhrase = "Transport is playing and recording"
+        } else if transport.isPlaying {
+            transportPhrase = "Transport is playing"
+        } else if transport.isRecording {
+            transportPhrase = "Transport is recording"
+        } else if transport.isPaused {
+            transportPhrase = "Transport is paused"
+        } else {
+            transportPhrase = "Transport is stopped"
+        }
+
+        let freshnessPhrase: String
+        switch freshness {
+        case .fresh:
+            freshnessPhrase = "the cache is fresh"
+        case .uncertain:
+            freshnessPhrase = "the cache is uncertain (\(Self.formattedAge(transportAge))s old)"
+        case .stale:
+            freshnessPhrase = "the cache is stale (\(Self.formattedAge(transportAge))s old)"
+        }
+
+        if transport.isPlaying || transport.isRecording || transport.isPaused {
+            if freshness == .fresh {
+                return "\(transportPhrase) and \(freshnessPhrase); stop before sensitive work."
+            }
+            return "\(transportPhrase) and \(freshnessPhrase); stop and refresh before sensitive work."
+        }
+
+        if freshness != .fresh {
+            return "\(transportPhrase) and \(freshnessPhrase); refresh before sensitive work."
+        }
+
+        return "\(transportPhrase) and \(freshnessPhrase)."
+    }
+
+    private static func formattedAge(_ age: TimeInterval) -> String {
+        String(format: "%.1f", age)
+    }
+}
+
+private func encodeGuardJSON<T: Encodable>(_ value: T) -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    encoder.dateEncodingStrategy = .iso8601
+    guard let data = try? encoder.encode(value),
+          let string = String(data: data, encoding: .utf8) else {
+        return "{\"error\": \"Failed to encode response\"}"
+    }
+    return string
 }

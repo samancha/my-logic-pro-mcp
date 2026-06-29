@@ -1,6 +1,20 @@
 import Foundation
 import Network
 
+private final class ContinuationGate<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var didResume = false
+
+    func resume(_ continuation: CheckedContinuation<Value, Never>, with value: sending Value) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard !didResume else { return }
+        didResume = true
+        continuation.resume(returning: value)
+    }
+}
+
 /// Sends OSC messages to Logic Pro over UDP using Network.framework.
 actor OSCClient {
     private let host: NWEndpoint.Host
@@ -21,17 +35,21 @@ actor OSCClient {
         let conn = NWConnection(host: host, port: port, using: params)
 
         let readyResult: Bool = await withCheckedContinuation { continuation in
+            let gate = ContinuationGate<Bool>()
             conn.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
                     Task { await self?.setReady(true) }
-                    continuation.resume(returning: true)
+                    gate.resume(continuation, with: true)
+                    conn.stateUpdateHandler = nil
                 case .failed(let error):
                     Log.error("OSCClient connection failed: \(error)", subsystem: "osc")
-                    continuation.resume(returning: false)
+                    gate.resume(continuation, with: false)
+                    conn.stateUpdateHandler = nil
                 case .cancelled:
                     Log.info("OSCClient connection cancelled", subsystem: "osc")
-                    continuation.resume(returning: false)
+                    gate.resume(continuation, with: false)
+                    conn.stateUpdateHandler = nil
                 default:
                     break
                 }

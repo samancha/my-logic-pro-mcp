@@ -109,7 +109,7 @@ struct SystemDispatcher {
                   goto_position     -> { bar: Int } or { time: "HH:MM:SS:FF" }
                   set_cycle_range   -> { start: Int, end: Int } — Bar numbers
 
-                Read state via resource: logic://transport/state
+                Read state via resources: logic://transport/state, logic://transport/guard
                 """
 
         case "tracks":
@@ -229,7 +229,7 @@ struct SystemDispatcher {
 
         default:
             return """
-                Logic Pro MCP — 8 dispatcher tools + 7 resources
+                Logic Pro MCP — 8 dispatcher tools + 8 resources
 
                 Tools (actions):
                   logic_transport  — Transport control (play, stop, record, tempo...)
@@ -243,6 +243,7 @@ struct SystemDispatcher {
 
                 Resources (reads — zero tool cost):
                   logic://transport/state  — Transport state
+                  logic://transport/guard  — Stop-safety guard
                   logic://tracks           — All tracks
                   logic://tracks/{index}   — Single track detail
                   logic://mixer            — Mixer state

@@ -12,6 +12,12 @@ struct ResourceProvider {
             mimeType: "application/json"
         ),
         Resource(
+            name: "Transport Guard",
+            uri: "logic://transport/guard",
+            description: "Read-only stop-safety snapshot for sensitive Logic work",
+            mimeType: "application/json"
+        ),
+        Resource(
             name: "Tracks",
             uri: "logic://tracks",
             description: "All tracks: name, type, index, mute/solo/arm states",
