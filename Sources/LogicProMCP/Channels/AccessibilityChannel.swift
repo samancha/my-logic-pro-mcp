@@ -10,7 +10,7 @@ actor AccessibilityChannel: Channel {
     func start() async throws {
         // Verify AX trust. If not trusted, the process needs to be added to
         // System Preferences > Privacy & Security > Accessibility.
-        let trusted = AXIsProcessTrusted()
+        let trusted = PermissionChecker.checkAccessibility()
         guard trusted else {
             throw AccessibilityError.notTrusted
         }

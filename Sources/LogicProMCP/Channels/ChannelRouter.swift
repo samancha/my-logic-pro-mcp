@@ -154,11 +154,13 @@ actor ChannelRouter {
 
     func startAll() async {
         for (id, channel) in channels {
-            do {
-                try await channel.start()
-                Log.info("Channel \(id.rawValue) started", subsystem: "router")
-            } catch {
-                Log.warn("Channel \(id.rawValue) failed to start: \(error)", subsystem: "router")
+            Task {
+                do {
+                    try await channel.start()
+                    Log.info("Channel \(id.rawValue) started", subsystem: "router")
+                } catch {
+                    Log.warn("Channel \(id.rawValue) failed to start: \(error)", subsystem: "router")
+                }
             }
         }
     }

@@ -39,7 +39,7 @@ struct AnalysisDispatcher {
         case "analyze_track_context":
             guard let index = params["index"]?.intValue ?? params["track"]?.intValue else {
                 return CallTool.Result(
-                    content: [.text("analyze_track_context requires 'index' param")],
+                    content: [.text(text: "analyze_track_context requires 'index' param", annotations: nil, _meta: nil)],
                     isError: true
                 )
             }
@@ -61,20 +61,27 @@ struct AnalysisDispatcher {
             do {
                 var snapshot = try await TrackIntelligenceBuilder.snapshot(input: input, cache: cache)
                 if let sidecarPath = snapshot.sidecarPath {
-                    snapshot = TrackIntelligenceBuilder.withPersistenceStatus(snapshot, status: "written")
-                    try writeSidecar(snapshot, to: sidecarPath)
+                    do {
+                        snapshot = TrackIntelligenceBuilder.withPersistenceStatus(snapshot, status: "written")
+                        try writeSidecar(snapshot, to: sidecarPath)
+                    } catch {
+                        snapshot = TrackIntelligenceBuilder.withPersistenceStatus(
+                            snapshot,
+                            status: "write_failed: \(error.localizedDescription)"
+                        )
+                    }
                 }
-                return CallTool.Result(content: [.text(encodeJSON(snapshot))], isError: false)
+                return CallTool.Result(content: [.text(text: encodeJSON(snapshot), annotations: nil, _meta: nil)], isError: false)
             } catch {
                 return CallTool.Result(
-                    content: [.text(error.localizedDescription)],
+                    content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)],
                     isError: true
                 )
             }
 
         default:
             return CallTool.Result(
-                content: [.text("Unknown analysis command: \(command). Available: analyze_track_context")],
+                content: [.text(text: "Unknown analysis command: \(command). Available: analyze_track_context", annotations: nil, _meta: nil)],
                 isError: true
             )
         }

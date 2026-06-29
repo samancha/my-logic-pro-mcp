@@ -29,7 +29,7 @@ final class TrackIntelligenceTests: XCTestCase {
         XCTAssertEqual(decoded.project.name, "logic-test-template")
         XCTAssertEqual(decoded.project.path, "/Users/Steve/Music/Logic/logic-test-template.logicx")
         XCTAssertEqual(decoded.track.index, 1)
-        XCTAssertEqual(decoded.track.name, "Template Track B")
+        XCTAssertEqual(decoded.track.name, "Template Track A")
         XCTAssertEqual(decoded.instrument.name, "unknown")
         XCTAssertEqual(decoded.instrument.source, "logic_ax")
         XCTAssertEqual(decoded.instrument.confidence, "unknown")
@@ -44,14 +44,16 @@ final class TrackIntelligenceTests: XCTestCase {
         let cache = await seededCache()
 
         let result = try await ResourceHandlers.read(
-            uri: "logic://track-intelligence/1",
+            uri: "logic://track-intelligence/2",
             cache: cache,
             router: ChannelRouter()
         )
 
         let decoded = try decodeSnapshot(result)
         XCTAssertFalse(decoded.track.selected)
-        XCTAssertEqual(decoded.selectedTrack?.index, 0)
+        XCTAssertEqual(decoded.track.index, 2)
+        XCTAssertEqual(decoded.track.name, "Template Track B")
+        XCTAssertEqual(decoded.selectedTrack?.index, 1)
         XCTAssertEqual(decoded.selectedTrack?.name, "Template Track A")
         XCTAssertEqual(decoded.selectedTrack?.selected, true)
     }
@@ -62,7 +64,7 @@ final class TrackIntelligenceTests: XCTestCase {
         let result = await AnalysisDispatcher.handle(
             command: "analyze_track_context",
             params: [
-                "index": .int(0),
+                "index": .int(1),
                 "symbolic_evidence_source": .string("/tmp/template.mid"),
             ],
             router: ChannelRouter(),
@@ -81,7 +83,7 @@ final class TrackIntelligenceTests: XCTestCase {
 
         let result = await AnalysisDispatcher.handle(
             command: "analyze_track_context",
-            params: ["index": .int(0)],
+            params: ["index": .int(1)],
             router: ChannelRouter(),
             cache: cache
         )
@@ -93,13 +95,41 @@ final class TrackIntelligenceTests: XCTestCase {
         XCTAssertEqual(decoded.analysisReadiness.nextAction, "Export or provide symbolic evidence before music21 analysis")
     }
 
+    func testUnavailableTrackCacheReturnsBlockedSidecarShape() async throws {
+        let cache = StateCache()
+
+        let result = await AnalysisDispatcher.handle(
+            command: "analyze_track_context",
+            params: [
+                "index": .int(1),
+                "bars": .string("1-4"),
+                "chords": .string("Cm7 -> Fm7 -> Bb7 -> Gm7"),
+                "progression_label": .string("Main loop"),
+                "key_hint": .string("C minor"),
+                "note_source": .string("user_provided"),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, false)
+        let decoded = try decodeSnapshot(result)
+        XCTAssertEqual(decoded.track.index, 1)
+        XCTAssertEqual(decoded.track.name, "unknown")
+        XCTAssertEqual(decoded.track.type, "unknown")
+        XCTAssertEqual(decoded.progression?.chords, ["Cm7", "Fm7", "Bb7", "Gm7"])
+        XCTAssertEqual(decoded.analysisReadiness.status, "blocked")
+        XCTAssertEqual(decoded.analysisReadiness.reason, "Logic track cache is unavailable")
+        XCTAssertTrue(decoded.analysisReadiness.nextAction.contains("Grant Accessibility/Automation"))
+    }
+
     func testProductionNoteJSONPreservesProgressionFields() async throws {
         let cache = await seededCache()
 
         let result = await AnalysisDispatcher.handle(
             command: "analyze_track_context",
             params: [
-                "index": .int(0),
+                "index": .int(1),
                 "bars": .string("1-4"),
                 "chords": .array([.string("Cm7"), .string("Fm7"), .string("Bb7"), .string("Gm7")]),
                 "progression_label": .string("Main loop"),
@@ -130,7 +160,7 @@ final class TrackIntelligenceTests: XCTestCase {
         let result = await AnalysisDispatcher.handle(
             command: "analyze_track_context",
             params: [
-                "index": .int(0),
+                "index": .int(1),
                 "symbolic_evidence_source": .string("/tmp/template-track-a.mid"),
             ],
             router: ChannelRouter(),
@@ -154,7 +184,7 @@ final class TrackIntelligenceTests: XCTestCase {
         let result = await AnalysisDispatcher.handle(
             command: "analyze_track_context",
             params: [
-                "index": .int(0),
+                "index": .int(1),
                 "chords": .string("Cm7 -> Fm7 -> Bb7 -> Gm7"),
                 "sidecar_path": .string(path),
             ],
@@ -171,6 +201,28 @@ final class TrackIntelligenceTests: XCTestCase {
         decoder.dateDecodingStrategy = .iso8601
         let written = try decoder.decode(TrackIntelligenceSnapshot.self, from: data)
         XCTAssertEqual(written.progression?.chords, ["Cm7", "Fm7", "Bb7", "Gm7"])
+    }
+
+    func testAnalysisDispatcherReturnsSnapshotWhenSidecarWriteFails() async throws {
+        let cache = await seededCache()
+        let path = "/dev/null/track-intelligence.json"
+
+        let result = await AnalysisDispatcher.handle(
+            command: "analyze_track_context",
+            params: [
+                "index": .int(1),
+                "chords": .string("Cm7 -> Fm7 -> Bb7 -> Gm7"),
+                "sidecar_path": .string(path),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, false)
+        let returned = try decodeSnapshot(result)
+        XCTAssertEqual(returned.sidecarPath, path)
+        XCTAssertTrue(returned.persistenceStatus.hasPrefix("write_failed:"))
+        XCTAssertEqual(returned.progression?.chords, ["Cm7", "Fm7", "Bb7", "Gm7"])
     }
 
     func testSystemHelpListsLogicAnalysis() {

@@ -99,7 +99,7 @@ struct ResourceHandlers {
         let tracks = await cache.getTracks()
         var snapshots: [TrackIntelligenceSnapshot] = []
         for track in tracks {
-            snapshots.append(try await makeTrackIntelligenceSnapshot(index: track.id, cache: cache))
+            snapshots.append(try await makeTrackIntelligenceSnapshot(index: track.id + 1, cache: cache))
         }
         let json = encodeJSON(snapshots)
         return ReadResource.Result(

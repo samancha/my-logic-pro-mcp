@@ -115,9 +115,17 @@ struct TrackIntelligenceInput: Sendable {
 
 enum TrackIntelligenceBuilder {
     static func snapshot(input: TrackIntelligenceInput, cache: StateCache) async throws -> TrackIntelligenceSnapshot {
-        guard let requestedTrack = await cache.getTrack(at: input.requestedIndex) else {
+        guard input.requestedIndex > 0 else {
             throw TrackIntelligenceError.missingTrack(index: input.requestedIndex)
         }
+        let cacheIndex = input.requestedIndex - 1
+        let cachedTrack = await cache.getTrack(at: cacheIndex)
+        let requestedTrack = cachedTrack ?? TrackState(
+            id: cacheIndex,
+            name: "unknown",
+            type: .unknown,
+            isSelected: false
+        )
 
         let project = await cache.getProject()
         let selectedTrack = await cache.getSelectedTrack()
@@ -129,7 +137,8 @@ enum TrackIntelligenceBuilder {
         let hasSymbolicEvidence = symbolicEvidenceSource != nil
         let readiness = readiness(
             hasSymbolicEvidence: hasSymbolicEvidence,
-            guardSnapshot: guardSnapshot
+            guardSnapshot: guardSnapshot,
+            hasTrackContext: cachedTrack != nil
         )
 
         let sidecarPath = trimmedOrNil(input.sidecarPath)
@@ -182,7 +191,7 @@ enum TrackIntelligenceBuilder {
 
     private static func makeTrack(_ track: TrackState, selectedTrack: TrackState?) -> TrackIntelligenceTrack {
         TrackIntelligenceTrack(
-            index: track.id,
+            index: track.id + 1,
             name: unknownIfBlank(track.name),
             selected: selectedTrack?.id == track.id || track.isSelected,
             type: track.type.rawValue
@@ -219,8 +228,17 @@ enum TrackIntelligenceBuilder {
 
     private static func readiness(
         hasSymbolicEvidence: Bool,
-        guardSnapshot: TransportGuardSnapshot
+        guardSnapshot: TransportGuardSnapshot,
+        hasTrackContext: Bool
     ) -> TrackIntelligenceReadiness {
+        if !hasTrackContext {
+            return TrackIntelligenceReadiness(
+                status: "blocked",
+                reason: "Logic track cache is unavailable",
+                nextAction: "Grant Accessibility/Automation to the configured LogicProMCP binary, then refresh Logic state before live analysis"
+            )
+        }
+
         if guardSnapshot.shouldStopTransport {
             return TrackIntelligenceReadiness(
                 status: "blocked",
@@ -251,7 +269,7 @@ enum TrackIntelligenceBuilder {
         let trackName = unknownIfBlank(track.name)
             .lowercased()
             .replacingOccurrences(of: " ", with: "-")
-        return "\(projectName)-track-\(track.id)-\(trackName)"
+        return "\(projectName)-track-\(track.id + 1)-\(trackName)"
     }
 
     private static func unknownIfBlank(_ value: String?) -> String {
