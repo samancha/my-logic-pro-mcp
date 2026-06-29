@@ -24,6 +24,12 @@ struct ResourceProvider {
             mimeType: "application/json"
         ),
         Resource(
+            name: "Track Intelligence",
+            uri: "logic://track-intelligence",
+            description: "Production-facing track context with explicit unknowns and analysis readiness",
+            mimeType: "application/json"
+        ),
+        Resource(
             name: "Mixer",
             uri: "logic://mixer",
             description: "All channel strips: volume, pan, plugins, sends",
@@ -54,6 +60,12 @@ struct ResourceProvider {
             uriTemplate: "logic://tracks/{index}",
             name: "Track Detail",
             description: "Single track detail by index (including automation mode)",
+            mimeType: "application/json"
+        ),
+        Resource.Template(
+            uriTemplate: "logic://track-intelligence/{index}",
+            name: "Track Intelligence Detail",
+            description: "Single track production context, processing visibility, and analysis readiness",
             mimeType: "application/json"
         ),
     ]

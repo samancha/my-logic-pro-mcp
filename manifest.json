@@ -1,7 +1,7 @@
 {
   "name": "logic-pro-mcp",
   "display_name": "Logic Pro MCP Server",
-  "description": "Bidirectional, stateful control of Logic Pro from AI assistants. 8 dispatcher tools + 7 resources across 5 native macOS channels.",
+  "description": "Bidirectional, stateful control of Logic Pro from AI assistants. 9 dispatcher tools + 10 resources across 5 native macOS channels.",
   "version": "0.1.0",
   "author": "Kolton Jacobs",
   "license": "MIT",
@@ -29,12 +29,16 @@
     "logic_edit",
     "logic_navigate",
     "logic_project",
+    "logic_analysis",
     "logic_system"
   ],
   "resources": [
     "logic://transport/state",
+    "logic://transport/guard",
     "logic://tracks",
     "logic://tracks/{index}",
+    "logic://track-intelligence",
+    "logic://track-intelligence/{index}",
     "logic://mixer",
     "logic://project/info",
     "logic://midi/ports",

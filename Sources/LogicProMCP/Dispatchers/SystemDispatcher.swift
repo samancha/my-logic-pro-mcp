@@ -91,7 +91,7 @@ struct SystemDispatcher {
 
     // MARK: - Help text
 
-    private static func helpText(for category: String) -> String {
+    static func helpText(for category: String) -> String {
         switch category {
         case "transport":
             return """
@@ -190,13 +190,16 @@ struct SystemDispatcher {
                 logic_navigate commands:
                   goto_bar          -> { bar: Int }
                   goto_marker       -> { index: Int } or { name: String }
-                  create_marker     -> { name: String }
+                  create_marker     -> { name: String } — best-effort live cue only
                   delete_marker     -> { index: Int }
-                  rename_marker     -> { index: Int, name: String }
+                  rename_marker     -> { index: Int, name: String } — follow-up; AX support incomplete
                   zoom_to_fit       -> {}
                   set_zoom          -> { level: String } ("in", "out", "fit")
                   toggle_view       -> { view: String } (mixer, piano_roll, score,
                                        step_editor, library, inspector, automation)
+
+                Marker naming/reading is not canonical yet. Use logic_analysis
+                JSON sidecars for durable chord/progression/instrument notes.
                 """
 
         case "project":
@@ -214,6 +217,32 @@ struct SystemDispatcher {
                 Read project info via resource: logic://project/info
                 """
 
+        case "analysis":
+            return """
+                logic_analysis commands:
+                  analyze_track_context -> {
+                    index: Int,
+                    chords?: [String] | String,
+                    bars?: String,
+                    progression_label?: String,
+                    key_hint?: String,
+                    instrument_hint?: String,
+                    notes?: String,
+                    note_source?: "user_provided" | "agent_provided",
+                    symbolic_evidence_source?: String,
+                    sidecar_path?: String
+                  }
+
+                Returns the canonical JSON sidecar record for track chords,
+                progression, instrument hints, processing visibility, transport
+                guard status, and analysis readiness. If sidecar_path is supplied,
+                the same JSON is written to disk.
+
+                Read state via resources:
+                  logic://track-intelligence
+                  logic://track-intelligence/{index}
+                """
+
         case "system":
             return """
                 logic_system commands:
@@ -222,14 +251,14 @@ struct SystemDispatcher {
                   refresh_cache     -> {} — Force AX re-poll
                   help              -> { category: String } — Param docs per category
 
-                Categories: transport, tracks, mixer, midi, edit, navigate, project, system
+                Categories: transport, tracks, mixer, midi, edit, navigate, project, analysis, system
 
                 Read health via resource: logic://system/health
                 """
 
         default:
             return """
-                Logic Pro MCP — 8 dispatcher tools + 8 resources
+                Logic Pro MCP — 9 dispatcher tools + 10 resources
 
                 Tools (actions):
                   logic_transport  — Transport control (play, stop, record, tempo...)
@@ -239,6 +268,7 @@ struct SystemDispatcher {
                   logic_edit       — Editing (undo, cut, quantize...)
                   logic_navigate   — Navigation + views (markers, zoom, toggle views...)
                   logic_project    — Project lifecycle (open, save, bounce...)
+                  logic_analysis   — Track intelligence + production note JSON sidecars
                   logic_system     — Diagnostics + help
 
                 Resources (reads — zero tool cost):
@@ -246,6 +276,8 @@ struct SystemDispatcher {
                   logic://transport/guard  — Stop-safety guard
                   logic://tracks           — All tracks
                   logic://tracks/{index}   — Single track detail
+                  logic://track-intelligence          — All track intelligence snapshots
+                  logic://track-intelligence/{index}  — Single track intelligence snapshot
                   logic://mixer            — Mixer state
                   logic://project/info     — Project info
                   logic://midi/ports       — MIDI ports

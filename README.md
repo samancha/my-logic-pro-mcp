@@ -7,14 +7,14 @@
 
 Bidirectional, stateful control of Logic Pro from AI assistants. Combines **5 native macOS control channels** (CoreMIDI, Accessibility, CGEvent, AppleScript, OSC) into a single MCP server with smart routing, fallback chains, and sub-millisecond transport latency.
 
-**8 tools, 8 resources, ~3k context tokens.** Not 100+ individual tools.
+**9 tools, 10 resources, ~3k context tokens.** Not 100+ individual tools.
 
 ## How It Works
 
 ```
-Claude ──── 8 dispatcher tools ──── logic_transport("play", {})
+Claude ──── 9 dispatcher tools ──── logic_transport("play", {})
          │                           logic_tracks("mute", {track: 3})
-         │  8 MCP resources ──────── logic://transport/state
+         │ 10 MCP resources ──────── logic://transport/state
          │  (zero tool cost)         logic://transport/guard
          ▼
    ┌─── LogicProMCP ──────────────────────────────┐
@@ -29,7 +29,7 @@ Each command routes through the fastest available channel, with automatic fallba
 
 ## Tools & Resources
 
-### Tools (8 dispatchers — all actions)
+### Tools (9 dispatchers — all actions)
 
 | Tool | Commands | Examples |
 |------|----------|----------|
@@ -40,9 +40,10 @@ Each command routes through the fastest available channel, with automatic fallba
 | `logic_edit` | undo, redo, cut, copy, paste, quantize, split... | `logic_edit("quantize", {value: "1/16"})` |
 | `logic_navigate` | goto_bar, create_marker, toggle_view, set_zoom... | `logic_navigate("toggle_view", {view: "mixer"})` |
 | `logic_project` | new, open, save, bounce, launch, quit | `logic_project("open", {path: "/path/to/song.logicx"})` |
+| `logic_analysis` | analyze_track_context with chord/progression/instrument notes | `logic_analysis("analyze_track_context", {index: 1, chords: ["Cm7","Fm7"]})` |
 | `logic_system` | health, permissions, refresh_cache, help | `logic_system("help", {category: "transport"})` |
 
-### Resources (8 URIs — zero context cost)
+### Resources (10 URIs — zero context cost)
 
 | URI | Description | Refresh |
 |-----|-------------|---------|
@@ -50,6 +51,8 @@ Each command routes through the fastest available channel, with automatic fallba
 | `logic://transport/guard` | Read-only stop-safety snapshot with freshness | 500ms |
 | `logic://tracks` | All tracks with mute/solo/arm states | 2s |
 | `logic://tracks/{index}` | Single track detail | 2s |
+| `logic://track-intelligence` | All production-facing track snapshots with explicit unknowns | 2s |
+| `logic://track-intelligence/{index}` | Track context, processing visibility, and analysis readiness | 2s |
 | `logic://mixer` | All channel strips: volume, pan, plugins | 2s |
 | `logic://project/info` | Project name, sample rate, time sig | 5s |
 | `logic://midi/ports` | Available MIDI ports | 10s |
@@ -145,6 +148,7 @@ Once registered, ask your AI assistant naturally:
 
 - *"What tracks do I have?"* — reads `logic://tracks` resource
 - *"Should transport stop before editing?"* — reads `logic://transport/guard` resource
+- *"Document track 2 as Cm7 to Fm7 to Bb7 to Gm7"* — `logic_analysis("analyze_track_context", {index: 2, bars: "1-4", chords: "Cm7 -> Fm7 -> Bb7 -> Gm7", key_hint: "C minor", note_source: "user_provided", sidecar_path: "/path/to/project.track-intelligence.json"})`
 - *"Mute track 3"* — `logic_tracks("mute", {index: 3, enabled: true})`
 - *"Set tempo to 128"* — `logic_transport("set_tempo", {tempo: 128})`
 - *"Play a C major chord"* — `logic_midi("send_chord", {notes: [60,64,67], ...})`
@@ -177,7 +181,7 @@ Background Accessibility polling with adaptive intervals:
 | Approach | Tools | Resources | Context Cost |
 |----------|-------|-----------|-------------|
 | Typical MCP server | 100+ tools | 0 | ~40k tokens |
-| **This server** | **8 tools** | **8 resources** | **~3k tokens** |
+| **This server** | **9 tools** | **10 resources** | **~3k tokens** |
 
 Same 100+ operations. 90% less context.
 
@@ -190,6 +194,8 @@ Logic Pro does not expose a programmatic API. This server works within macOS pla
 - AX element labels may be localized on non-English macOS
 - Plugin parameter control is limited to what's visible in the UI
 - OSC channel requires manual Logic Pro Control Surface setup
+- Track intelligence v1 records unknown processing fields explicitly; it does not extract MIDI regions or audio chords
+- Logic marker creation is best-effort only; marker naming/reading is not the canonical chord/progression record yet
 
 This is the ceiling for Logic Pro automation given Apple's constraints.
 
@@ -215,8 +221,8 @@ swift test
 Sources/LogicProMCP/
   main.swift                 # Entry point
   Server/                    # MCP server + config
-  Dispatchers/               # 8 MCP tool dispatchers
-  Resources/                 # 8 MCP resource handlers
+  Dispatchers/               # 9 MCP tool dispatchers
+  Resources/                 # 10 MCP resource handlers
   Channels/                  # 5 communication channels
   Accessibility/             # AX API wrappers
   MIDI/                      # CoreMIDI engine + MMC

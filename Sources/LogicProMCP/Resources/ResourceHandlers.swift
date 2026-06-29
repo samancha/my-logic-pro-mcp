@@ -20,6 +20,13 @@ struct ResourceHandlers {
             }
         }
 
+        if uri.hasPrefix("logic://track-intelligence/") {
+            let indexStr = String(uri.dropFirst("logic://track-intelligence/".count))
+            if let index = Int(indexStr) {
+                return try await readTrackIntelligence(at: index, cache: cache, uri: uri)
+            }
+        }
+
         switch uri {
         case "logic://transport/state":
             return try await readTransportState(cache: cache, uri: uri)
@@ -29,6 +36,9 @@ struct ResourceHandlers {
 
         case "logic://tracks":
             return try await readTracks(cache: cache, uri: uri)
+
+        case "logic://track-intelligence":
+            return try await readTrackIntelligence(cache: cache, uri: uri)
 
         case "logic://mixer":
             return try await readMixer(cache: cache, uri: uri)
@@ -83,6 +93,31 @@ struct ResourceHandlers {
             )
         }
         throw MCPError.invalidParams("No track at index \(index)")
+    }
+
+    private static func readTrackIntelligence(cache: StateCache, uri: String) async throws -> ReadResource.Result {
+        let tracks = await cache.getTracks()
+        var snapshots: [TrackIntelligenceSnapshot] = []
+        for track in tracks {
+            snapshots.append(try await makeTrackIntelligenceSnapshot(index: track.id, cache: cache))
+        }
+        let json = encodeJSON(snapshots)
+        return ReadResource.Result(
+            contents: [.text(json, uri: uri, mimeType: "application/json")]
+        )
+    }
+
+    private static func readTrackIntelligence(at index: Int, cache: StateCache, uri: String) async throws -> ReadResource.Result {
+        let snapshot = try await makeTrackIntelligenceSnapshot(index: index, cache: cache)
+        let json = encodeJSON(snapshot)
+        return ReadResource.Result(
+            contents: [.text(json, uri: uri, mimeType: "application/json")]
+        )
+    }
+
+    private static func makeTrackIntelligenceSnapshot(index: Int, cache: StateCache) async throws -> TrackIntelligenceSnapshot {
+        let input = TrackIntelligenceInput(requestedIndex: index)
+        return try await TrackIntelligenceBuilder.snapshot(input: input, cache: cache)
     }
 
     private static func readMixer(cache: StateCache, uri: String) async throws -> ReadResource.Result {
