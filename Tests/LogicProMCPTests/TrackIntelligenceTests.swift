@@ -173,6 +173,245 @@ final class TrackIntelligenceTests: XCTestCase {
         XCTAssertEqual(written.progression?.chords, ["Cm7", "Fm7", "Bb7", "Gm7"])
     }
 
+    func testCaptureMIDINoteLedgerUsesOneBasedTrackNumber() async throws {
+        let cache = await seededCache()
+        let path = try MIDIFixtureBuilder.writeTempMIDI(tracks: [
+            MIDIFixtureBuilder.namedTrack("808s", note: 36, channelStatus: 0x90, noteOffStatus: 0x80),
+        ])
+
+        let result = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "evidence_path": .string(path),
+                "source_label": .string("bass-export.mid"),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, false)
+        let decoded = try decodeLedger(result)
+        XCTAssertEqual(decoded.requestedTrack.index, 1)
+        XCTAssertEqual(decoded.requestedTrack.name, "Template Track B")
+        XCTAssertEqual(decoded.evidence.sourceLabel, "bass-export.mid")
+        XCTAssertEqual(decoded.evidence.evidenceTrackName, "808s")
+        XCTAssertEqual(decoded.ledger.noteCount, 1)
+        XCTAssertEqual(decoded.ledger.notes[0].note, "C1")
+        XCTAssertEqual(decoded.ledger.notes[0].lengthBeats, 2)
+        XCTAssertEqual(decoded.cache.freshness, "fresh")
+    }
+
+    func testCaptureMIDINoteLedgerRejectsConflictingLegacyIndex() async throws {
+        let cache = await seededCache()
+
+        let result = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "index": .int(0),
+                "evidence_path": .string("/tmp/fake.mid"),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, true)
+        XCTAssertTrue(toolText(result).contains("conflicting identifiers"))
+    }
+
+    func testCaptureMIDINoteLedgerRequiresSelectorForMultipleEvidenceTracks() async throws {
+        let cache = await seededCache()
+        let path = try MIDIFixtureBuilder.writeTempMIDI(tracks: [
+            MIDIFixtureBuilder.namedTrack("Chords", note: 48, channelStatus: 0x90, noteOffStatus: 0x80),
+            MIDIFixtureBuilder.namedTrack("Bass", note: 36, channelStatus: 0x91, noteOffStatus: 0x81),
+        ])
+
+        let result = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "evidence_path": .string(path),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, true)
+        XCTAssertTrue(toolText(result).contains("multiple note-bearing tracks"))
+
+        let selected = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "evidence_path": .string(path),
+                "evidence_track_name": .string("Bass"),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(selected.isError, false)
+        let decoded = try decodeLedger(selected)
+        XCTAssertEqual(decoded.evidence.evidenceTrackName, "Bass")
+        XCTAssertEqual(decoded.ledger.notes[0].note, "C1")
+
+        let byIndex = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "evidence_path": .string(path),
+                "evidence_track_index": .int(1),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(byIndex.isError, false)
+        let decodedByIndex = try decodeLedger(byIndex)
+        XCTAssertEqual(decodedByIndex.evidence.evidenceTrackIndex, 1)
+        XCTAssertEqual(decodedByIndex.ledger.notes[0].note, "C1")
+    }
+
+    func testCaptureMIDINoteLedgerRejectsConflictingEvidenceSelectors() async throws {
+        let cache = await seededCache()
+        let path = try MIDIFixtureBuilder.writeTempMIDI(tracks: [
+            MIDIFixtureBuilder.namedTrack("Chords", note: 48, channelStatus: 0x90, noteOffStatus: 0x80),
+            MIDIFixtureBuilder.namedTrack("Bass", note: 36, channelStatus: 0x91, noteOffStatus: 0x81),
+        ])
+
+        let result = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "evidence_path": .string(path),
+                "evidence_track_index": .int(0),
+                "evidence_track_name": .string("Bass"),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, true)
+        XCTAssertTrue(toolText(result).contains("conflicting evidence selectors"))
+    }
+
+    func testCaptureMIDINoteLedgerRejectsDuplicateEvidenceTrackNames() async throws {
+        let cache = await seededCache()
+        let path = try MIDIFixtureBuilder.writeTempMIDI(tracks: [
+            MIDIFixtureBuilder.namedTrack("Bass", note: 36, channelStatus: 0x90, noteOffStatus: 0x80),
+            MIDIFixtureBuilder.namedTrack("Bass", note: 43, channelStatus: 0x91, noteOffStatus: 0x81),
+        ])
+
+        let result = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "evidence_path": .string(path),
+                "evidence_track_name": .string("Bass"),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, true)
+        XCTAssertTrue(toolText(result).contains("multiple note-bearing tracks"))
+        XCTAssertTrue(toolText(result).contains("index=0"))
+        XCTAssertTrue(toolText(result).contains("index=1"))
+    }
+
+    func testCaptureMIDINoteLedgerRejectsNegativeEvidenceIndex() async throws {
+        let cache = await seededCache()
+
+        let result = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "evidence_path": .string("/tmp/fake.mid"),
+                "evidence_track_index": .int(-1),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, true)
+        XCTAssertTrue(toolText(result).contains("evidence_track_index >= 0"))
+    }
+
+    func testCaptureMIDINoteLedgerReturnsStructuredUnreadableSnapshot() async throws {
+        let cache = await seededCache()
+
+        let result = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "evidence_path": .string("/tmp/no-such-midi-file.mid"),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, false)
+        let decoded = try decodeLedger(result)
+        XCTAssertEqual(decoded.parseStatus, "unreadable")
+        XCTAssertEqual(decoded.ledger.noteCount, 0)
+        XCTAssertNil(decoded.evidence.evidenceTrackIndex)
+        XCTAssertTrue(decoded.warnings.contains { $0.contains("Unable to read MIDI evidence") })
+    }
+
+    func testCaptureMIDINoteLedgerReturnsStructuredUnsupportedSnapshot() async throws {
+        let cache = await seededCache()
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("smpte.mid")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var data = Data()
+        data.append(contentsOf: Array("MThd".utf8))
+        data.append(contentsOf: MIDIFixtureBuilder.uint32(6))
+        data.append(contentsOf: MIDIFixtureBuilder.uint16(0))
+        data.append(contentsOf: MIDIFixtureBuilder.uint16(1))
+        data.append(contentsOf: MIDIFixtureBuilder.uint16(0xE728))
+        try data.write(to: url)
+
+        let result = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(2),
+                "evidence_path": .string(url.path),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, false)
+        let decoded = try decodeLedger(result)
+        XCTAssertEqual(decoded.parseStatus, "unsupported")
+        XCTAssertEqual(decoded.ledger.noteCount, 0)
+        XCTAssertTrue(decoded.warnings.contains { $0.contains("SMPTE") })
+    }
+
+    func testCaptureMIDINoteLedgerExposesStaleTrackCache() async throws {
+        let cache = await seededCache(tracksRefreshedAt: Date(timeIntervalSinceNow: -120))
+        let path = try MIDIFixtureBuilder.writeTempMIDI(tracks: [
+            MIDIFixtureBuilder.namedTrack("808s", note: 36, channelStatus: 0x90, noteOffStatus: 0x80),
+        ])
+
+        let result = await AnalysisDispatcher.handle(
+            command: "capture_midi_note_ledger",
+            params: [
+                "track_number": .int(1),
+                "evidence_path": .string(path),
+            ],
+            router: ChannelRouter(),
+            cache: cache
+        )
+
+        XCTAssertEqual(result.isError, false)
+        let decoded = try decodeLedger(result)
+        XCTAssertEqual(decoded.cache.freshness, "stale")
+        XCTAssertTrue(decoded.warnings.contains { $0.contains("Cached Logic tracks are stale") })
+    }
+
     func testSystemHelpListsLogicAnalysis() {
         let help = SystemDispatcher.helpText(for: "all")
 
@@ -181,7 +420,10 @@ final class TrackIntelligenceTests: XCTestCase {
         XCTAssertTrue(help.contains("9 dispatcher tools + 10 resources"))
     }
 
-    private func seededCache(playing: Bool = false) async -> StateCache {
+    private func seededCache(
+        playing: Bool = false,
+        tracksRefreshedAt: Date = Date()
+    ) async -> StateCache {
         let cache = StateCache()
         var transport = TransportState()
         transport.isPlaying = playing
@@ -200,7 +442,7 @@ final class TrackIntelligenceTests: XCTestCase {
         await cache.updateTracks([
             TrackState(id: 0, name: "Template Track A", type: .softwareInstrument, isSelected: true),
             TrackState(id: 1, name: "Template Track B", type: .softwareInstrument, isSelected: false),
-        ])
+        ], refreshedAt: tracksRefreshedAt)
         return cache
     }
 
@@ -215,18 +457,7 @@ final class TrackIntelligenceTests: XCTestCase {
     }
 
     private func decodeSnapshot(_ result: CallTool.Result) throws -> TrackIntelligenceSnapshot {
-        guard let content = result.content.first else {
-            XCTFail("Expected tool content")
-            throw NSError(domain: "TrackIntelligenceTests", code: 2)
-        }
-        let text: String
-        switch content {
-        case .text(let value, _, _):
-            text = value
-        default:
-            XCTFail("Expected text tool content")
-            throw NSError(domain: "TrackIntelligenceTests", code: 3)
-        }
+        let text = toolText(result)
         guard let data = text.data(using: .utf8) else {
             XCTFail("Expected UTF-8 text tool content")
             throw NSError(domain: "TrackIntelligenceTests", code: 4)
@@ -235,4 +466,30 @@ final class TrackIntelligenceTests: XCTestCase {
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(TrackIntelligenceSnapshot.self, from: data)
     }
+
+    private func decodeLedger(_ result: CallTool.Result) throws -> MIDINoteLedgerSnapshot {
+        let text = toolText(result)
+        guard let data = text.data(using: .utf8) else {
+            XCTFail("Expected UTF-8 text tool content")
+            throw NSError(domain: "TrackIntelligenceTests", code: 5)
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(MIDINoteLedgerSnapshot.self, from: data)
+    }
+
+    private func toolText(_ result: CallTool.Result) -> String {
+        guard let content = result.content.first else {
+            XCTFail("Expected tool content")
+            return ""
+        }
+        switch content {
+        case .text(let value, _, _):
+            return value
+        default:
+            XCTFail("Expected text tool content")
+            return ""
+        }
+    }
+
 }

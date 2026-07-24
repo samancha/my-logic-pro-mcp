@@ -10,6 +10,7 @@ actor StateCache {
     private(set) var markers: [MarkerState] = []
     private(set) var project = ProjectInfo()
     private(set) var automationMode = AutomationMode.off
+    private(set) var tracksLastUpdated: Date = .distantPast
 
     /// Timestamp of last tool call — drives adaptive poll intervals.
     private(set) var lastToolAccess: Date = .distantPast
@@ -40,8 +41,9 @@ actor StateCache {
         transport = state
     }
 
-    func updateTracks(_ newTracks: [TrackState]) {
+    func updateTracks(_ newTracks: [TrackState], refreshedAt: Date = Date()) {
         tracks = newTracks
+        tracksLastUpdated = refreshedAt
     }
 
     func updateTrack(at index: Int, mutator: (inout TrackState) -> Void) {
@@ -83,6 +85,7 @@ actor StateCache {
 
     struct CacheSnapshot: Sendable {
         let transportAge: TimeInterval
+        let tracksAge: TimeInterval
         let trackCount: Int
         let regionCount: Int
         let markerCount: Int
@@ -102,6 +105,7 @@ actor StateCache {
         }
         return CacheSnapshot(
             transportAge: Date().timeIntervalSince(transport.lastUpdated),
+            tracksAge: Date().timeIntervalSince(tracksLastUpdated),
             trackCount: tracks.count,
             regionCount: regions.count,
             markerCount: markers.count,

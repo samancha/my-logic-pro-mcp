@@ -232,11 +232,28 @@ struct SystemDispatcher {
                     symbolic_evidence_source?: String,
                     sidecar_path?: String
                   }
+                  capture_midi_note_ledger -> {
+                    track_number: Int,
+                    evidence_path: String,
+                    source_label?: String,
+                    evidence_track_index?: Int (0-based MIDI evidence track),
+                    evidence_track_name?: String,
+                    evidence_attribution?: String
+                  }
 
                 Returns the canonical JSON sidecar record for track chords,
                 progression, instrument hints, processing visibility, transport
                 guard status, and analysis readiness. If sidecar_path is supplied,
                 the same JSON is written to disk.
+
+                capture_midi_note_ledger reads exported Standard MIDI Files
+                (type 0/1, PPQ timing) and returns note names, MIDI numbers,
+                start beats, and length beats for the requested 1-based Logic
+                track. Legacy 0-based index is accepted only when track_number
+                is absent. Multi-track MIDI evidence requires evidence_track_index
+                or evidence_track_name so the assistant does not guess.
+                evidence_track_index is 0-based because Standard MIDI File
+                tracks are returned in exported-file order.
 
                 Read state via resources:
                   logic://track-intelligence
@@ -268,7 +285,7 @@ struct SystemDispatcher {
                   logic_edit       — Editing (undo, cut, quantize...)
                   logic_navigate   — Navigation + views (markers, zoom, toggle views...)
                   logic_project    — Project lifecycle (open, save, bounce...)
-                  logic_analysis   — Track intelligence + production note JSON sidecars
+                  logic_analysis   — Track intelligence, MIDI note ledgers, production-note JSON
                   logic_system     — Diagnostics + help
 
                 Resources (reads — zero tool cost):

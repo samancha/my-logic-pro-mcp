@@ -125,24 +125,24 @@ enum TrackIntelligenceBuilder {
         let cacheSnapshot = await cache.snapshot()
         let guardSnapshot = TransportGuardSnapshot(transport: transport, cache: cacheSnapshot)
 
-        let symbolicEvidenceSource = trimmedOrNil(input.symbolicEvidenceSource)
+        let symbolicEvidenceSource = TrackIntelligenceFormatting.trimmedOrNil(input.symbolicEvidenceSource)
         let hasSymbolicEvidence = symbolicEvidenceSource != nil
         let readiness = readiness(
             hasSymbolicEvidence: hasSymbolicEvidence,
             guardSnapshot: guardSnapshot
         )
 
-        let sidecarPath = trimmedOrNil(input.sidecarPath)
+        let sidecarPath = TrackIntelligenceFormatting.trimmedOrNil(input.sidecarPath)
 
         return TrackIntelligenceSnapshot(
             id: makeID(project: project, track: requestedTrack),
             createdAt: Date(),
             project: TrackIntelligenceProject(
-                name: unknownIfBlank(project.name),
-                path: unknownIfBlank(project.filePath)
+                name: TrackIntelligenceFormatting.unknownIfBlank(project.name),
+                path: TrackIntelligenceFormatting.unknownIfBlank(project.filePath)
             ),
-            track: makeTrack(requestedTrack, selectedTrack: selectedTrack),
-            selectedTrack: selectedTrack.map { makeTrack($0, selectedTrack: selectedTrack) },
+            track: TrackIntelligenceFormatting.makeTrack(requestedTrack, selectedTrack: selectedTrack),
+            selectedTrack: selectedTrack.map { TrackIntelligenceFormatting.makeTrack($0, selectedTrack: selectedTrack) },
             instrument: makeInstrument(input: input),
             progression: makeProgression(input: input),
             processing: makeProcessing(),
@@ -152,7 +152,7 @@ enum TrackIntelligenceBuilder {
             ),
             analysisReadiness: readiness,
             transportGuard: guardSnapshot,
-            notes: trimmedOrNil(input.notes),
+            notes: TrackIntelligenceFormatting.trimmedOrNil(input.notes),
             sidecarPath: sidecarPath,
             persistenceStatus: sidecarPath == nil ? "not_requested" : "pending"
         )
@@ -180,17 +180,8 @@ enum TrackIntelligenceBuilder {
         )
     }
 
-    private static func makeTrack(_ track: TrackState, selectedTrack: TrackState?) -> TrackIntelligenceTrack {
-        TrackIntelligenceTrack(
-            index: track.id,
-            name: unknownIfBlank(track.name),
-            selected: selectedTrack?.id == track.id || track.isSelected,
-            type: track.type.rawValue
-        )
-    }
-
     private static func makeInstrument(input: TrackIntelligenceInput) -> TrackIntelligenceInstrument {
-        if let hint = trimmedOrNil(input.instrumentHint) {
+        if let hint = TrackIntelligenceFormatting.trimmedOrNil(input.instrumentHint) {
             return TrackIntelligenceInstrument(name: hint, source: input.noteSource, confidence: input.noteSource)
         }
         return TrackIntelligenceInstrument(name: "unknown", source: "logic_ax", confidence: "unknown")
@@ -200,10 +191,10 @@ enum TrackIntelligenceBuilder {
         let chords = input.chords.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard !chords.isEmpty else { return nil }
         return TrackIntelligenceProgression(
-            label: trimmedOrNil(input.progressionLabel) ?? "Main loop",
-            bars: trimmedOrNil(input.bars) ?? "unknown",
+            label: TrackIntelligenceFormatting.trimmedOrNil(input.progressionLabel) ?? "Main loop",
+            bars: TrackIntelligenceFormatting.trimmedOrNil(input.bars) ?? "unknown",
             chords: chords,
-            keyHint: trimmedOrNil(input.keyHint) ?? "unknown",
+            keyHint: TrackIntelligenceFormatting.trimmedOrNil(input.keyHint) ?? "unknown",
             source: input.noteSource,
             confidence: input.noteSource
         )
@@ -245,24 +236,9 @@ enum TrackIntelligenceBuilder {
     }
 
     private static func makeID(project: ProjectInfo, track: TrackState) -> String {
-        let projectName = unknownIfBlank(project.name)
-            .lowercased()
-            .replacingOccurrences(of: " ", with: "-")
-        let trackName = unknownIfBlank(track.name)
-            .lowercased()
-            .replacingOccurrences(of: " ", with: "-")
+        let projectName = TrackIntelligenceFormatting.slugComponent(project.name)
+        let trackName = TrackIntelligenceFormatting.slugComponent(track.name)
         return "\(projectName)-track-\(track.id)-\(trackName)"
-    }
-
-    private static func unknownIfBlank(_ value: String?) -> String {
-        guard let value = trimmedOrNil(value) else { return "unknown" }
-        return value
-    }
-
-    private static func trimmedOrNil(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 }
 
