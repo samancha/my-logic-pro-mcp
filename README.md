@@ -40,7 +40,7 @@ Each command routes through the fastest available channel, with automatic fallba
 | `logic_edit` | undo, redo, cut, copy, paste, quantize, split... | `logic_edit("quantize", {value: "1/16"})` |
 | `logic_navigate` | goto_bar, create_marker, toggle_view, set_zoom... | `logic_navigate("toggle_view", {view: "mixer"})` |
 | `logic_project` | new, open, save, bounce, launch, quit | `logic_project("open", {path: "/path/to/song.logicx"})` |
-| `logic_analysis` | analyze_track_context with chord/progression/instrument notes | `logic_analysis("analyze_track_context", {index: 1, chords: ["Cm7","Fm7"]})` |
+| `logic_analysis` | analyze_track_context notes, capture_midi_note_ledger from exported MIDI | `logic_analysis("capture_midi_note_ledger", {track_number: 2, evidence_path: "/tmp/track.mid"})` |
 | `logic_system` | health, permissions, refresh_cache, help | `logic_system("help", {category: "transport"})` |
 
 ### Resources (10 URIs — zero context cost)
@@ -149,6 +149,7 @@ Once registered, ask your AI assistant naturally:
 - *"What tracks do I have?"* — reads `logic://tracks` resource
 - *"Should transport stop before editing?"* — reads `logic://transport/guard` resource
 - *"Document track 2 as Cm7 to Fm7 to Bb7 to Gm7"* — `logic_analysis("analyze_track_context", {index: 2, bars: "1-4", chords: "Cm7 -> Fm7 -> Bb7 -> Gm7", key_hint: "C minor", note_source: "user_provided", sidecar_path: "/path/to/project.track-intelligence.json"})`
+- *"Read the notes from track 2's MIDI export"* — `logic_analysis("capture_midi_note_ledger", {track_number: 2, evidence_path: "/Users/Steve/Music/Logic/song/export.mid", evidence_track_name: "808 Bass"})`
 - *"Mute track 3"* — `logic_tracks("mute", {index: 3, enabled: true})`
 - *"Set tempo to 128"* — `logic_transport("set_tempo", {tempo: 128})`
 - *"Play a C major chord"* — `logic_midi("send_chord", {notes: [60,64,67], ...})`
@@ -195,6 +196,7 @@ Logic Pro does not expose a programmatic API. This server works within macOS pla
 - Plugin parameter control is limited to what's visible in the UI
 - OSC channel requires manual Logic Pro Control Surface setup
 - Track intelligence v1 records unknown processing fields explicitly; it does not extract MIDI regions or audio chords
+- MIDI note ledger capture reads an exported `.mid` evidence file rather than live Logic regions. It supports Standard MIDI File type 0/1 with PPQ timing, names notes using the Logic convention where MIDI 36 is `C1`, and requires an explicit evidence-track selector when a multi-track export contains more than one note-bearing track. `evidence_track_index` is 0-based in exported-file order
 - Logic marker creation is best-effort only; marker naming/reading is not the canonical chord/progression record yet
 
 This is the ceiling for Logic Pro automation given Apple's constraints.

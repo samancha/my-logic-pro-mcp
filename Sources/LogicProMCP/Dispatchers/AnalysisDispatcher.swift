@@ -6,12 +6,14 @@ struct AnalysisDispatcher {
         name: "logic_analysis",
         description: """
             Track intelligence and production notes for Logic Pro. \
-            Commands: analyze_track_context. \
+            Commands: analyze_track_context, capture_midi_note_ledger. \
             Params: analyze_track_context -> { index: Int, chords?: [String] | String, \
             bars?: String, progression_label?: String, key_hint?: String, \
             instrument_hint?: String, notes?: String, note_source?: "user_provided" | "agent_provided", \
             symbolic_evidence_source?: String, sidecar_path?: String }. \
-            Returns the canonical JSON sidecar record; writes it only when sidecar_path is supplied.
+            capture_midi_note_ledger -> { track_number: Int, evidence_path: String, \
+            source_label?: String, evidence_track_index?: Int, evidence_track_name?: String }. \
+            Returns canonical JSON; analyze_track_context writes only when sidecar_path is supplied.
             """,
         inputSchema: .object([
             "type": .string("object"),
@@ -79,9 +81,25 @@ struct AnalysisDispatcher {
                 )
             }
 
+        case "capture_midi_note_ledger":
+            do {
+                let input = try MIDINoteLedgerCommandBuilder.parseInput(params: params)
+                let snapshot = try await MIDINoteLedgerCommandBuilder.snapshot(input: input, cache: cache)
+                return CallTool.Result(content: [.text(encodeJSON(snapshot))], isError: false)
+            } catch {
+                return CallTool.Result(
+                    content: [.text(error.localizedDescription)],
+                    isError: true
+                )
+            }
+
         default:
             return CallTool.Result(
-                content: [.text(text: "Unknown analysis command: \(command). Available: analyze_track_context", annotations: nil, _meta: nil)],
+                content: [.text(
+                    text: "Unknown analysis command: \(command). Available: analyze_track_context, capture_midi_note_ledger",
+                    annotations: nil,
+                    _meta: nil
+                )],
                 isError: true
             )
         }
