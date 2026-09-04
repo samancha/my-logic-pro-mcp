@@ -138,8 +138,11 @@ struct ResourceHandlers {
 
     private static func readMIDIPorts(router: ChannelRouter, uri: String) async throws -> ReadResource.Result {
         let result = await router.route(operation: "midi.list_ports")
+        guard case .success(let json) = result else {
+            throw MCPError.internalError("Could not list MIDI ports: \(result.message)")
+        }
         return ReadResource.Result(
-            contents: [.text(result.message, uri: uri, mimeType: "application/json")]
+            contents: [.text(json, uri: uri, mimeType: "application/json")]
         )
     }
 
@@ -173,7 +176,8 @@ struct ResourceHandlers {
               },
               "permissions": {
                 "accessibility": \(permissions.accessibility),
-                "automation": \(permissions.automationLogicPro)
+                "automation": \(permissions.automationLogicPro),
+                "automation_detail": "\(permissions.automation.describedStatus)"
               }
             }
             """

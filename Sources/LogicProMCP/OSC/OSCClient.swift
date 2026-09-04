@@ -1,26 +1,13 @@
 import Foundation
 import Network
 
-private final class ContinuationGate<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var didResume = false
-
-    func resume(_ continuation: CheckedContinuation<Value, Never>, with value: sending Value) {
-        lock.lock()
-        defer { lock.unlock() }
-
-        guard !didResume else { return }
-        didResume = true
-        continuation.resume(returning: value)
-    }
-}
-
 /// Sends OSC messages to Logic Pro over UDP using Network.framework.
 actor OSCClient {
     private let host: NWEndpoint.Host
     private let port: NWEndpoint.Port
     private var connection: NWConnection?
     private var isReady = false
+    private var connectionGeneration = 0
 
     init(host: String = ServerConfig.oscHost, port: UInt16 = ServerConfig.oscSendPort) {
         self.host = NWEndpoint.Host(host)
@@ -29,45 +16,40 @@ actor OSCClient {
 
     /// Establish the UDP connection.
     func start() async throws {
-        guard connection == nil else { return }
+        if connection != nil {
+            guard isReady else { throw OSCClientError.connectionFailed }
+            return
+        }
 
         let params = NWParameters.udp
         let conn = NWConnection(host: host, port: port, using: params)
+        connectionGeneration &+= 1
+        let generation = connectionGeneration
+        connection = conn
 
         let readyResult: Bool = await withCheckedContinuation { continuation in
-            let gate = ContinuationGate<Bool>()
+            let once = OnceFlag()
             conn.stateUpdateHandler = { [weak self] state in
-                switch state {
-                case .ready:
-                    Task { await self?.setReady(true) }
-                    gate.resume(continuation, with: true)
-                    conn.stateUpdateHandler = nil
-                case .failed(let error):
-                    Log.error("OSCClient connection failed: \(error)", subsystem: "osc")
-                    gate.resume(continuation, with: false)
-                    conn.stateUpdateHandler = nil
-                case .cancelled:
-                    Log.info("OSCClient connection cancelled", subsystem: "osc")
-                    gate.resume(continuation, with: false)
-                    conn.stateUpdateHandler = nil
-                default:
-                    break
-                }
+                Task { await self?.handleConnectionState(state, connection: conn, generation: generation, once: once, continuation: continuation) }
             }
             conn.start(queue: .global(qos: .userInitiated))
         }
 
-        if readyResult {
-            self.connection = conn
+        if readyResult, connection === conn, isReady {
             Log.info("OSCClient connected to \(host):\(port)", subsystem: "osc")
         } else {
             conn.cancel()
+            if connection === conn {
+                connection = nil
+                isReady = false
+            }
             throw OSCClientError.connectionFailed
         }
     }
 
     /// Cancel the UDP connection.
     func stop() {
+        connectionGeneration &+= 1
         connection?.cancel()
         connection = nil
         isReady = false
@@ -95,8 +77,41 @@ actor OSCClient {
 
     var isConnected: Bool { isReady && connection != nil }
 
-    private func setReady(_ value: Bool) {
-        isReady = value
+    private func handleConnectionState(
+        _ state: NWConnection.State,
+        connection conn: NWConnection,
+        generation: Int,
+        once: OnceFlag,
+        continuation: CheckedContinuation<Bool, Never>
+    ) {
+        guard generation == connectionGeneration, connection === conn else {
+            // stop() can cancel a connection while start() is suspended. Resume that
+            // pending start, but never let its terminal callback alter a newer one.
+            if case .failed = state, once.tryConsume() {
+                continuation.resume(returning: false)
+            } else if case .cancelled = state, once.tryConsume() {
+                continuation.resume(returning: false)
+            }
+            return
+        }
+
+        switch state {
+        case .ready:
+            isReady = true
+            if once.tryConsume() { continuation.resume(returning: true) }
+        case .failed(let error):
+            isReady = false
+            connection = nil
+            Log.error("OSCClient connection failed: \(error)", subsystem: "osc")
+            if once.tryConsume() { continuation.resume(returning: false) }
+        case .cancelled:
+            isReady = false
+            connection = nil
+            Log.info("OSCClient connection cancelled", subsystem: "osc")
+            if once.tryConsume() { continuation.resume(returning: false) }
+        default:
+            break
+        }
     }
 }
 

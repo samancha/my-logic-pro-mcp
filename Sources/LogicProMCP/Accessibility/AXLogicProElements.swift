@@ -22,22 +22,34 @@ enum AXLogicProElements {
     /// Find the transport bar area (toolbar/group containing play, stop, record, etc.)
     static func getTransportBar() -> AXUIElement? {
         guard let window = mainWindow() else { return nil }
-        // Logic Pro's transport is typically an AXToolbar or AXGroup near the top
+        if let bar = AXHelpers.findChild(of: window, role: kAXGroupRole, description: "Control Bar") {
+            return bar
+        }
+        // Legacy fallback: Logic Pro's transport is typically an AXToolbar near the top.
         if let toolbar = AXHelpers.findChild(of: window, role: kAXToolbarRole) {
             return toolbar
         }
-        // Fallback: search for a group containing transport-like buttons
+        // Legacy fallback: a group with the old identifier.
         return AXHelpers.findDescendant(of: window, role: kAXGroupRole, identifier: "Transport")
     }
 
-    /// Find a specific transport button by its title or description.
+    /// Find a specific transport control by its title or description.
     static func findTransportButton(named name: String) -> AXUIElement? {
         guard let transport = getTransportBar() else { return nil }
-        // Try by title first
+        if let checkbox = AXHelpers.findDescendant(
+            of: transport, role: kAXCheckBoxRole, description: name, maxDepth: 4
+        ) {
+            return checkbox
+        }
+        if let checkbox = AXHelpers.findDescendant(
+            of: transport, role: kAXCheckBoxRole, title: name, maxDepth: 4
+        ) {
+            return checkbox
+        }
+        // Legacy fallback: AXButton.
         if let button = AXHelpers.findDescendant(of: transport, role: kAXButtonRole, title: name) {
             return button
         }
-        // Try by description (some buttons use AXDescription instead of AXTitle)
         let buttons = AXHelpers.findAllDescendants(of: transport, role: kAXButtonRole, maxDepth: 4)
         for button in buttons {
             if AXHelpers.getDescription(button) == name {
@@ -52,7 +64,12 @@ enum AXLogicProElements {
     /// Find the track header area containing individual track rows.
     static func getTrackHeaders() -> AXUIElement? {
         guard let window = mainWindow() else { return nil }
-        // Track headers are typically in a scrollable list/table area
+        if let area = AXHelpers.findDescendant(
+            of: window, role: kAXGroupRole, description: "Tracks header"
+        ) {
+            return area
+        }
+        // Legacy fallbacks for older Logic Pro versions.
         if let area = AXHelpers.findDescendant(of: window, role: kAXListRole, identifier: "Track Headers") {
             return area
         }
@@ -82,33 +99,71 @@ enum AXLogicProElements {
     /// Find the mixer area.
     static func getMixerArea() -> AXUIElement? {
         guard let window = mainWindow() else { return nil }
-        // The mixer typically appears as a distinct group/scroll area
-        if let mixer = AXHelpers.findDescendant(of: window, role: kAXGroupRole, identifier: "Mixer") {
-            return mixer
+        // Logic Pro leaves AXIdentifier empty on these containers, so the mixer
+        // has to be matched on AXDescription instead.
+        //
+        // Anchor on the window-level "Mixer" pane before descending: the
+        // Inspector holds its own AXLayoutArea also described "Mixer" (the
+        // single-channel strip), and a plain recursive search finds that one
+        // first and reports one or two strips instead of the full desk.
+        guard let pane = AXHelpers.findChild(
+            of: window, role: kAXGroupRole, description: "Mixer"
+        ) else { return nil }
+
+        // The channel strips live in an AXLayoutArea inside that pane.
+        if let area = AXHelpers.findDescendant(
+            of: pane, role: "AXLayoutArea", description: "Mixer", maxDepth: 3
+        ) {
+            return area
         }
-        return AXHelpers.findDescendant(of: window, role: kAXScrollAreaRole, identifier: "Mixer")
+        return pane
     }
 
-    /// Find a volume fader for a specific track index within the mixer.
+    /// AXDescription values Logic Pro uses for the controls inside a channel
+    /// strip. Strips are matched on these rather than on child order, because
+    /// aux, output and master strips expose different control sets — the master
+    /// strip has no pan control at all, so an ordinal lookup silently returns
+    /// some other slider.
+    enum StripControl {
+        static let volume = "volume fader"
+        static let pan = "pan"
+        static let eq = "EQ"
+    }
+
+    /// The channel strips, in mixer order.
+    static func mixerStrips() -> [AXUIElement] {
+        guard let mixer = getMixerArea() else { return [] }
+        return AXHelpers.getChildren(mixer)
+    }
+
+    /// One channel strip by its position in the mixer.
+    static func mixerStrip(at index: Int) -> AXUIElement? {
+        let strips = mixerStrips()
+        guard strips.indices.contains(index) else { return nil }
+        return strips[index]
+    }
+
+    /// Find a control inside a channel strip by its AXDescription.
+    /// Returns nil when the strip has no such control, which is a real and
+    /// expected outcome — callers must not fall back to a positional guess.
+    static func stripControl(
+        _ strip: AXUIElement,
+        role: String,
+        description: String
+    ) -> AXUIElement? {
+        AXHelpers.findDescendant(of: strip, role: role, description: description, maxDepth: 4)
+    }
+
+    /// Find a volume fader for a specific strip index within the mixer.
     static func findFader(trackIndex: Int) -> AXUIElement? {
-        guard let mixer = getMixerArea() else { return nil }
-        let strips = AXHelpers.getChildren(mixer)
-        guard trackIndex >= 0 && trackIndex < strips.count else { return nil }
-        let strip = strips[trackIndex]
-        // Fader is an AXSlider within the channel strip
-        return AXHelpers.findDescendant(of: strip, role: kAXSliderRole, maxDepth: 4)
+        guard let strip = mixerStrip(at: trackIndex) else { return nil }
+        return stripControl(strip, role: kAXSliderRole, description: StripControl.volume)
     }
 
-    /// Find the pan knob for a track in the mixer.
+    /// Find the pan control for a strip in the mixer. Nil on strips that have none.
     static func findPanKnob(trackIndex: Int) -> AXUIElement? {
-        guard let mixer = getMixerArea() else { return nil }
-        let strips = AXHelpers.getChildren(mixer)
-        guard trackIndex >= 0 && trackIndex < strips.count else { return nil }
-        let strip = strips[trackIndex]
-        // Pan is typically the second slider or a knob-type element
-        let sliders = AXHelpers.findAllDescendants(of: strip, role: kAXSliderRole, maxDepth: 4)
-        // Convention: first slider = volume, second = pan (if present)
-        return sliders.count > 1 ? sliders[1] : nil
+        guard let strip = mixerStrip(at: trackIndex) else { return nil }
+        return stripControl(strip, role: kAXSliderRole, description: StripControl.pan)
     }
 
     // MARK: - Menu Bar
@@ -161,43 +216,49 @@ enum AXLogicProElements {
 
     // MARK: - Track Controls
 
-    /// Find the mute button on a track header.
+    /// Find the mute control on a track header.
     static func findTrackMuteButton(trackIndex: Int) -> AXUIElement? {
         guard let header = findTrackHeader(at: trackIndex) else { return nil }
-        return findButtonByDescriptionPrefix(in: header, prefix: "Mute")
+        return findToggleByDescription(in: header, description: "Mute")
             ?? AXHelpers.findDescendant(of: header, role: kAXButtonRole, title: "M")
     }
 
-    /// Find the solo button on a track header.
+    /// Find the solo control on a track header.
     static func findTrackSoloButton(trackIndex: Int) -> AXUIElement? {
         guard let header = findTrackHeader(at: trackIndex) else { return nil }
-        return findButtonByDescriptionPrefix(in: header, prefix: "Solo")
+        return findToggleByDescription(in: header, description: "Solo")
             ?? AXHelpers.findDescendant(of: header, role: kAXButtonRole, title: "S")
     }
 
-    /// Find the record-arm button on a track header.
+    /// Find the record-arm control on a track header.
     static func findTrackArmButton(trackIndex: Int) -> AXUIElement? {
         guard let header = findTrackHeader(at: trackIndex) else { return nil }
-        return findButtonByDescriptionPrefix(in: header, prefix: "Record")
+        return findToggleByDescription(in: header, description: "Record Enable")
+            ?? findToggleByDescription(in: header, description: "Record")
             ?? AXHelpers.findDescendant(of: header, role: kAXButtonRole, title: "R")
     }
 
     /// Find the track name text field on a header.
     static func findTrackNameField(trackIndex: Int) -> AXUIElement? {
         guard let header = findTrackHeader(at: trackIndex) else { return nil }
-        return AXHelpers.findDescendant(of: header, role: kAXStaticTextRole, maxDepth: 4)
-            ?? AXHelpers.findDescendant(of: header, role: kAXTextFieldRole, maxDepth: 4)
+        return AXHelpers.findDescendant(of: header, role: kAXTextFieldRole, maxDepth: 4)
+            ?? AXHelpers.findDescendant(of: header, role: kAXStaticTextRole, maxDepth: 4)
     }
 
     // MARK: - Helpers
 
-    private static func findButtonByDescriptionPrefix(
-        in element: AXUIElement, prefix: String
+    private static func findToggleByDescription(
+        in element: AXUIElement, description: String
     ) -> AXUIElement? {
+        if let checkbox = AXHelpers.findDescendant(
+            of: element, role: kAXCheckBoxRole, description: description, maxDepth: 4
+        ) {
+            return checkbox
+        }
         let buttons = AXHelpers.findAllDescendants(of: element, role: kAXButtonRole, maxDepth: 4)
         return buttons.first { button in
             guard let desc = AXHelpers.getDescription(button) else { return false }
-            return desc.hasPrefix(prefix)
+            return desc.hasPrefix(description)
         }
     }
 }
