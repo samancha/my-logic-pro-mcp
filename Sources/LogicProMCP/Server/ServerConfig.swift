@@ -32,6 +32,9 @@ struct ServerConfig: Sendable {
     /// Seconds of inactivity before switching to idle polling
     static let idleThreshold: TimeInterval = 30.0
 
+    /// Seconds without a tool call before suspending all background AX reads.
+    static let pollStopThreshold: TimeInterval = 300.0
+
     // MARK: - Verify-After-Write
     /// Delay after a mutation before re-reading state via AX
     static let verifyAfterWriteDelay: TimeInterval = 0.15
