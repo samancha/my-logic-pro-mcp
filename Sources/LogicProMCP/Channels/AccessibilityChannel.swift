@@ -25,6 +25,14 @@ actor AccessibilityChannel: Channel {
         Log.info("Accessibility channel stopped", subsystem: "ax")
     }
 
+    /// Read only the app's focused element; never traverse track headers here.
+    func focusedElementRole() -> String? {
+        guard let app = AXLogicProElements.appRoot(),
+              let focused: AXUIElement = AXHelpers.getAttribute(app, kAXFocusedUIElementAttribute)
+        else { return nil }
+        return AXHelpers.getRole(focused)
+    }
+
     func execute(operation: String, params: [String: String]) async -> ChannelResult {
         guard ProcessUtils.isLogicProRunning else {
             return .error("Logic Pro is not running")

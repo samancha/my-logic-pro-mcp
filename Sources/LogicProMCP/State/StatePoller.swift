@@ -1,3 +1,4 @@
+import ApplicationServices
 import Foundation
 
 /// Adaptive background poller that reads Logic Pro state via the Accessibility channel
@@ -45,38 +46,42 @@ actor StatePoller {
             let idle = await cache.timeSinceLastToolAccess()
             let interval: PollInterval = Self.intervalForIdleTime(idle)
 
-            // Always poll transport (it changes most frequently)
-            let transport = await pollTransport(axChannel: axChannel, cache: cache)
-            transportCounter += 1
+            // Idle suspension must precede even the focused-element AX read.
+            if interval.mode != .stopped,
+               !Self.shouldSkipForFocusedRole(await axChannel.focusedElementRole()) {
+                // Always poll transport (it changes most frequently)
+                let transport = await pollTransport(axChannel: axChannel, cache: cache)
+                transportCounter += 1
 
-            // Poll tracks/mixer less frequently.
-            // In active mode, poll tracks every 4 transport cycles (~2s at 500ms).
-            // In light/idle mode, poll every cycle since the interval is already longer.
-            let shouldPollTracks: Bool
-            switch interval.mode {
-            case .active:
-                shouldPollTracks = transportCounter % 4 == 0
-            case .light, .idle:
-                shouldPollTracks = true
-            }
+                // Poll tracks/mixer less frequently.
+                // In active mode, poll tracks every 4 transport cycles (~2s at 500ms).
+                // In light/idle mode, poll every cycle since the interval is already longer.
+                let shouldPollTracks: Bool
+                switch interval.mode {
+                case .active:
+                    shouldPollTracks = transportCounter % 4 == 0
+                case .light, .idle, .stopped:
+                    shouldPollTracks = true
+                }
 
-            if shouldPollTracks {
-                let freshTrackCount = await pollTracks(axChannel: axChannel, cache: cache)
-                await pollMixer(axChannel: axChannel, cache: cache)
-                // Only refresh the project when the track read in this same
-                // pass succeeded. Reading the cache instead would pair a newly
-                // opened project's name with the previous project's track
-                // count across a close/open.
-                // Publish project state only when every field in it came from
-                // this pass. A stale tempo or sample rate would otherwise be
-                // attached to a freshly read project name.
-                if let freshTrackCount, let transport {
-                    await pollProject(
-                        axChannel: axChannel,
-                        cache: cache,
-                        trackCount: freshTrackCount,
-                        transport: transport
-                    )
+                if shouldPollTracks {
+                    let freshTrackCount = await pollTracks(axChannel: axChannel, cache: cache)
+                    await pollMixer(axChannel: axChannel, cache: cache)
+                    // Only refresh the project when the track read in this same
+                    // pass succeeded. Reading the cache instead would pair a newly
+                    // opened project's name with the previous project's track
+                    // count across a close/open.
+                    // Publish project state only when every field in it came from
+                    // this pass. A stale tempo or sample rate would otherwise be
+                    // attached to a freshly read project name.
+                    if let freshTrackCount, let transport {
+                        await pollProject(
+                            axChannel: axChannel,
+                            cache: cache,
+                            trackCount: freshTrackCount,
+                            transport: transport
+                        )
+                    }
                 }
             }
 
@@ -186,21 +191,32 @@ actor StatePoller {
         }
     }
 
-    // MARK: - Adaptive interval
-
-    private enum PollMode {
-        case active  // <5s idle
-        case light   // 5-30s idle
-        case idle    // >30s idle
+    static func shouldSkipForFocusedRole(_ role: String?) -> Bool {
+        role == kAXTextFieldRole || role == kAXTextAreaRole
     }
 
-    private struct PollInterval {
+    // MARK: - Adaptive interval
+
+    enum PollMode {
+        case active  // <5s idle
+        case light   // 5-30s idle
+        case idle    // 30-300s idle
+        case stopped // >300s idle; no AX reads
+    }
+
+    struct PollInterval {
         let mode: PollMode
         let nanoseconds: UInt64
     }
 
-    private static func intervalForIdleTime(_ idle: TimeInterval) -> PollInterval {
-        if idle < ServerConfig.lightIdleThreshold {
+    static func intervalForIdleTime(_ idle: TimeInterval) -> PollInterval {
+        if idle > ServerConfig.pollStopThreshold {
+            // Only recheck the in-memory tool timestamp while suspended.
+            return PollInterval(
+                mode: .stopped,
+                nanoseconds: UInt64(ServerConfig.idlePollInterval * 1_000_000_000)
+            )
+        } else if idle < ServerConfig.lightIdleThreshold {
             return PollInterval(
                 mode: .active,
                 nanoseconds: UInt64(ServerConfig.activeTransportPollInterval * 1_000_000_000)

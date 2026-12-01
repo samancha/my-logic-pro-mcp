@@ -96,7 +96,9 @@ actor StateCache {
     func snapshot() -> CacheSnapshot {
         let idle = timeSinceLastToolAccess()
         let mode: String
-        if idle < ServerConfig.lightIdleThreshold {
+        if idle > ServerConfig.pollStopThreshold {
+            mode = "stopped"
+        } else if idle < ServerConfig.lightIdleThreshold {
             mode = "active"
         } else if idle < ServerConfig.idleThreshold {
             mode = "light"

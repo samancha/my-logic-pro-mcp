@@ -175,7 +175,13 @@ Background Accessibility polling with adaptive intervals:
 
 - **Active** (tool used <5s ago): 500ms transport, 2s tracks/mixer
 - **Light** (5-30s idle): 2s all
-- **Idle** (>30s): 5s all, near-zero CPU
+- **Idle** (30–300s): 5s all
+- **Stopped** (>300s, or before the first tool call): no background Accessibility reads.
+  A new tool call resumes polling within 5s.
+
+Polling skips state reads while Logic's focused element is a text field or text
+area, so background refreshes leave name editing alone. Cached resources retain
+their last snapshot while polling is suspended.
 
 ### Context Efficiency
 
