@@ -8,7 +8,7 @@ let package = Package(
         .executable(name: "LogicProMCP", targets: ["LogicProMCP"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.12.1"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0"),
     ],
     targets: [
         .executableTarget(
